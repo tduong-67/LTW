@@ -2,89 +2,78 @@ const express = require("express");
 const mongoose = require("mongoose");
 const User = require("../db/userModel");
 const Photo = require("../db/photoModel");
+
 const router = express.Router();
+const REQUIRED = [["login_name", "Login name"], ["password", "Password"], ["first_name", "First name"], ["last_name", "Last name"]];
+const trimStr = (v) => (typeof v === "string" ? v.trim() : "");
 
-/**
- * GET /user/list or /api/user/list
- * Returns an array of user objects with only _id, first_name, last_name
- */
-router.get("/list", async (request, response) => {
-  try {
-    const users = await User.find({}, "_id first_name last_name").lean();
-    return response.status(200).json(users);
-  } catch (error) {
-    return response.status(500).json({ error: "Failed to fetch user list" });
-  }
-});
-
-/**
- * GET /user/counts or /api/user/counts (Helper for Extra Credit)
- * Returns photo count and comment count for all users
- */
-router.get("/counts", async (request, response) => {
-  try {
-    const photoCounts = await Photo.aggregate([
-      { $group: { _id: "$user_id", count: { $sum: 1 } } },
-    ]);
-
-    const commentCounts = await Photo.aggregate([
-      { $unwind: "$comments" },
-      { $group: { _id: "$comments.user_id", count: { $sum: 1 } } },
-    ]);
-
-    const photoMap = {};
-    photoCounts.forEach((item) => {
-      if (item._id) photoMap[item._id.toString()] = item.count;
-    });
-
-    const commentMap = {};
-    commentCounts.forEach((item) => {
-      if (item._id) commentMap[item._id.toString()] = item.count;
-    });
-
-    const users = await User.find({}, "_id").lean();
-    const counts = {};
-    users.forEach((u) => {
-      const uid = u._id.toString();
-      counts[uid] = {
-        photoCount: photoMap[uid] || 0,
-        commentCount: commentMap[uid] || 0,
-      };
-    });
-
-    return response.status(200).json(counts);
-  } catch (error) {
-    return response.status(500).json({ error: "Failed to fetch user counts" });
-  }
-});
-
-/**
- * GET /user/:id or /api/user/:id
- * Returns detailed information of user with _id of id:
- * _id, first_name, last_name, location, description, occupation
- * Returns 400 if id is invalid or user not found.
- */
-router.get("/:id", async (request, response) => {
-  const { id } = request.params;
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    return response.status(400).json({ error: "Invalid user id" });
-  }
-
-  try {
-    const user = await User.findById(
-      id,
-      "_id first_name last_name location description occupation"
-    ).lean();
-
-    if (!user) {
-      return response
-        .status(400)
-        .json({ error: `User with id ${id} not found` });
+router.post("/", async (req, res) => {
+  const body = req.body || {};
+  for (const [k, label] of REQUIRED) {
+    if (typeof body[k] !== "string" || !body[k].trim()) {
+      return res.status(400).send(`${label} is required and must be a non-empty string.`);
     }
+  }
 
-    return response.status(200).json(user);
-  } catch (error) {
-    return response.status(400).json({ error: "Error fetching user details" });
+  const login_name = body.login_name.trim();
+  try {
+    if (await User.findOne({ login_name }).lean()) {
+      return res.status(400).send(`Login name "${login_name}" already exists.`);
+    }
+    const u = await User.create({
+      login_name,
+      password: body.password,
+      first_name: body.first_name.trim(),
+      last_name: body.last_name.trim(),
+      location: trimStr(body.location),
+      description: trimStr(body.description),
+      occupation: trimStr(body.occupation),
+    });
+    return res.json({
+      _id: u._id, login_name: u.login_name, first_name: u.first_name, last_name: u.last_name,
+      location: u.location, description: u.description, occupation: u.occupation,
+    });
+  } catch {
+    return res.status(400).send("Failed to register user.");
+  }
+});
+
+router.get("/list", async (_, res) => {
+  try {
+    return res.json(await User.find({}, "_id first_name last_name").lean());
+  } catch {
+    return res.status(500).json({ error: "Failed to fetch user list" });
+  }
+});
+
+router.get("/counts", async (_, res) => {
+  try {
+    const [photoCounts, commentCounts, users] = await Promise.all([
+      Photo.aggregate([{ $group: { _id: "$user_id", count: { $sum: 1 } } }]),
+      Photo.aggregate([{ $unwind: "$comments" }, { $group: { _id: "$comments.user_id", count: { $sum: 1 } } }]),
+      User.find({}, "_id").lean(),
+    ]);
+    const toMap = (arr) => Object.fromEntries(arr.filter((x) => x._id).map((x) => [x._id.toString(), x.count]));
+    const pMap = toMap(photoCounts);
+    const cMap = toMap(commentCounts);
+    return res.json(Object.fromEntries(users.map((u) => {
+      const id = u._id.toString();
+      return [id, { photoCount: pMap[id] || 0, commentCount: cMap[id] || 0 }];
+    })));
+  } catch {
+    return res.status(500).json({ error: "Failed to fetch user counts" });
+  }
+});
+
+router.get("/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: "Invalid user id" });
+  try {
+    const user = await User.findById(id, "_id first_name last_name location description occupation").lean();
+    if (!user) return res.status(400).json({ error: `User with id ${id} not found` });
+    return res.json(user);
+  } catch {
+    return res.status(400).json({ error: "Error fetching user details" });
   }
 });
 

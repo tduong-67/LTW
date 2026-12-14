@@ -1,68 +1,17 @@
-import React, { useEffect, useState } from "react";
-import {
-  Typography,
-  Card,
-  CardContent,
-  CardActions,
-  Button,
-  Box,
-  CircularProgress,
-  Alert,
-  Divider,
-} from "@mui/material";
+import React from "react";
+import { Typography, Card, CardContent, CardActions, Button, Box, Divider } from "@mui/material";
 import { useParams, Link } from "react-router-dom";
-import fetchModel from "../../lib/fetchModelData";
-import "./styles.css";
+import fetchModel, { useFetch, renderStatus } from "../../lib/fetchModelData";
 
-/**
- * UserDetail view: Displays detailed info of a user
- * Fetches from /user/:userId
- */
 function UserDetail() {
   const { userId } = useParams();
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { data: user, loading, error } = useFetch(
+    () => fetchModel(`/user/${userId}`).then((r) => r.data || r),
+    [userId]
+  );
 
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
-    setError(null);
-
-    fetchModel(`/user/${userId}`)
-      .then((response) => {
-        if (isMounted) {
-          setUser(response.data || response);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (isMounted) {
-          setError(err.message || "Failed to load user details");
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [userId]);
-
-  if (loading) {
-    return (
-      <Box sx={{ display: "flex", justifyContent: "center", p: 4 }}>
-        <CircularProgress />
-      </Box>
-    );
-  }
-
-  if (error || !user) {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="error">{error || "User not found"}</Alert>
-      </Box>
-    );
-  }
+  const status = renderStatus(loading, error || (!user && "User not found"));
+  if (status) return status;
 
   return (
     <Box sx={{ p: 2 }}>
@@ -72,41 +21,15 @@ function UserDetail() {
             {user.first_name} {user.last_name}
           </Typography>
           <Divider sx={{ my: 1.5 }} />
-
-          <Box sx={{ mb: 1.5 }}>
-            <Typography variant="subtitle2" color="text.secondary">
-              Occupation
-            </Typography>
-            <Typography variant="body1">{user.occupation || "N/A"}</Typography>
-          </Box>
-
-          <Box sx={{ mb: 1.5 }}>
-            <Typography variant="subtitle2" color="text.secondary">
-              Location
-            </Typography>
-            <Typography variant="body1">{user.location || "N/A"}</Typography>
-          </Box>
-
-          <Box sx={{ mb: 1.5 }}>
-            <Typography variant="subtitle2" color="text.secondary">
-              Description
-            </Typography>
-            <Typography
-              variant="body1"
-              dangerouslySetInnerHTML={{ __html: user.description || "N/A" }}
-            />
-          </Box>
+          {[["Occupation", user.occupation], ["Location", user.location], ["Description", user.description]].map(([label, val]) => (
+            <Box sx={{ mb: 1.5 }} key={label}>
+              <Typography variant="subtitle2" color="text.secondary">{label}</Typography>
+              <Typography variant="body1">{val || "N/A"}</Typography>
+            </Box>
+          ))}
         </CardContent>
-
         <CardActions sx={{ px: 2, pb: 2 }}>
-          <Button
-            component={Link}
-            to={`/photos/${user._id}`}
-            variant="contained"
-            color="primary"
-          >
-            View Photos
-          </Button>
+          <Button component={Link} to={`/photos/${user._id}`} variant="contained">View Photos</Button>
         </CardActions>
       </Card>
     </Box>
